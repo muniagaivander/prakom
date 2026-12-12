@@ -26,13 +26,14 @@ $('login').onsubmit=async e=>{
  try{
   session(await api('/auth/v1/token?grant_type=password',{email:$('user').value.toLowerCase().trim()+'@prakom.invalid',password:$('pass').value}))
   $('pass').value=''
-  const rows=await api('/rest/v1/materi?select=id,isi&id=in.(1,2)')
+  const rows=await api('/rest/v1/materi?select=id,isi&id=in.(1,2,3)')
+  standard=rows.find(r=>r.id===3)?.isi
   bank=rows.find(r=>r.id===1)?.isi
   if(!bank)throw Error('akses')
   chapters=rows.find(r=>r.id===2)?.isi||[]
   historyRows=await api('/rest/v1/hasil?select=waktu,topik,benar,total&order=waktu.desc&limit=10')
   $('logout').hidden=false
-  home()
+  if(standard&&new URLSearchParams(location.search).get("baca")==="skj4")readStandard();else home()
  }catch(err){
   $('error').textContent=err.message==='400'&&!token?'Username atau kata sandi tidak sesuai.':err.message==='429'?'Terlalu banyak percobaan. Coba lagi nanti.':'Tidak dapat memuat latihan. Periksa jaringan atau akses akun.'
   token=refresh=null
@@ -50,7 +51,7 @@ function home(){
  clearInterval(timer)
  render(`<section class="hero"><small>AHLI PERTAMA → AHLI MUDA</small><h1>Siap latihan hari ini?</h1>
  <p>Simulasi mandiri · 24 soal acak · 30 menit</p><div class="row">${chapters.length?'<button data-do="learn">Belajar Materi →</button>':''}<button data-do="exam">Mulai simulasi →</button></div></section>
- <h2>Latihan per bidang</h2><p>Pilih topik untuk melihat pembahasan setiap kali menjawab.</p>
+ ${standardLink()}<h2>Latihan per bidang</h2><p>Pilih topik untuk melihat pembahasan setiap kali menjawab.</p>
  <div class="grid">${bank.map((t,i)=>`<button class="tile" data-do="topic" data-i="${i}"><span>${esc(t.name.split(' ')[0])}</span>${esc(t.name.split(' ').slice(1).join(' '))}<br><small>${t.items.length} soal · Mulai →</small></button>`).join('')}</div>
  <article><details><summary>Persiapan portofolio</summary><p>Pilih satu pekerjaan yang pernah kamu tangani. Catat kebutuhan unit, peranmu, keputusan teknis yang kamu ambil, hasil terukur, dan bukti yang dapat diperiksa. Samarkan data sensitif. Cocokkan dokumen dengan pengumuman periode ujimu.</p></details></article>
  <article><h3>Riwayat terbaru</h3>${historyRows.map(h=>`<p>${new Date(h.waktu).toLocaleDateString('id-ID')} · ${esc(h.topik)} · <b>${Number(h.benar)}/${Number(h.total)}</b></p>`).join('')||'Belum ada sesi selesai.'}</article>
@@ -97,6 +98,7 @@ app.addEventListener('click',e=>{
  const i=Number(el.dataset.i)
  if(!finished&&deadline&&Date.now()>=deadline){finish();return}
  switch(el.dataset.do){
+ case 'standard':readStandard();break
  case 'learn':library();break
  case 'read':readChapter(i,el.dataset.section);break
  case 'print':window.print();break
@@ -144,7 +146,7 @@ function bookText(c,i,offline=false){
 }
 function library(){
  render(`<button class="light" data-do="home">← Beranda</button>
- <h1>Belajar Materi</h1><p>8 bab · 43 subbab · 24 pertanyaan untuk cek pemahaman</p>
+ ${standardLink()}<h1>Belajar Materi</h1><p>8 bab · 43 subbab · 24 pertanyaan untuk cek pemahaman</p>
  <label>Cari di semua bab<input id="find" type="search" placeholder="Contoh kata kunci — subnet, SQL, integritas"></label>
  <div id="found" aria-live="polite"></div>
  <div id="shelf" class="grid">${chapters.map((c,i)=>`<button class="tile" data-do="read" data-i="${i}"><small>BAB ${i+1} · ${c.sections.length} SUBBAB</small><br>${esc(c.name)}<p>${esc(c.goal)}</p></button>`).join('')}</div>
@@ -168,3 +170,22 @@ function readChapter(i,j){
 let closed=[]
 window.addEventListener('beforeprint',()=>{closed=[...document.querySelectorAll('.review details:not([open])')];closed.forEach(el=>el.open=true)})
 window.addEventListener('afterprint',()=>closed.forEach(el=>el.open=false))
+
+let standard
+function standardLink(){
+ return standard?`<button class="tile standard" data-do="standard"><small>BACAAN · KEPMENPANRB SKJ.4/2024</small><br>Mansoskul Ahli Muda · Level 3 →<p>9 kompetensi, 27 indikator perilaku, dan contoh pekerjaan Prakom.</p></button>`:''
+}
+function readStandard(){
+ const {intro,parts}=standard
+ render(`<div class="row tools"><button class="light" data-do="home">← Beranda</button><button data-do="print">Cetak bacaan</button></div>
+ <div class="reader" id="skj">
+ <section class="hero"><small>KEPMENPANRB SKJ.4 TAHUN 2024</small><h1>Mansoskul Ahli Muda</h1><p>Standar Kompetensi Jabatan Fungsional Pranata Komputer</p><b>Level 3 · 8 manajerial + 1 sosial kultural</b></section>
+ <article><h2>Apa arti Level 3?</h2>${intro.map(p=>`<p>${esc(p)}</p>`).join('')}<p><b>Catatan pembaca.</b> Indikator di bawah diringkas dengan bahasa sendiri. Contoh dan penjelasannya disusun untuk belajar mandiri. Nomor halaman mengikuti halaman tercetak pada lampiran.</p></article>
+ <nav class="toc" id="daftar-skj" aria-label="Daftar isi mansoskul"><b>Daftar isi</b>${parts.map(([name],i)=>`<a href="#skj-${i}">${i+1}. ${esc(name)}</a>`).join('')}<a href="#acuan-skj">Sumber dokumen</a></nav>
+ ${parts.map(([name,page,focus,indicators,example,note],i)=>`<article id="skj-${i}"><small>${i<8?'MANAJERIAL':'SOSIAL KULTURAL'} · LEVEL 3 · HLM. ${esc(page)}</small><h2>${i+1}. ${esc(name)}</h2>
+ <p><b>${esc(focus)}</b></p>
+ <h3>Ringkasan indikator</h3>${indicators.map((p,j)=>`<p class="indicator"><b>3.${j+1}</b><span>${esc(p)}</span></p>`).join('')}
+ <aside><h3>Contoh kerja Prakom</h3>${esc(example)}</aside><p>${esc(note)}</p><a href="#daftar-skj">↑ Daftar isi</a></article>`).join('')}
+ <article id="acuan-skj"><h2>Sumber dokumen</h2><p>Keputusan Menteri PANRB Nomor SKJ.4 Tahun 2024 tentang Standar Kompetensi Jabatan Fungsional Pranata Komputer. Lihat lampiran Ahli Muda, bagian II.A dan II.B, halaman 33–36.</p><p><a target="_blank" rel="noopener noreferrer" href="https://jdih.menpan.go.id/dokumen-hukum/keputusan-menteri-pendayagunaan-aparatur-negara-dan-reformasi-birokrasi-nomor-skj4-tahun-2024-tenta-1827">JDIH Kementerian PANRB</a> · <a target="_blank" rel="noopener noreferrer" href="https://id.scribd.com/document/741851766/2024kepmenpanrbskj004-PRANATA-KOMPUTER-240529-165822">Salinan lampiran di Scribd</a></p></article>
+ <button class="light" data-do="home">← Beranda</button></div>`)
+}
