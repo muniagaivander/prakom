@@ -26,14 +26,16 @@ $('login').onsubmit=async e=>{
  try{
   session(await api('/auth/v1/token?grant_type=password',{email:$('user').value.toLowerCase().trim()+'@prakom.invalid',password:$('pass').value}))
   $('pass').value=''
-  const rows=await api('/rest/v1/materi?select=id,isi&id=in.(1,2,3)')
+  const rows=await api('/rest/v1/materi?select=id,isi&id=in.(1,2,3,4)')
+  situations=rows.find(r=>r.id===4)?.isi||[]
   standard=rows.find(r=>r.id===3)?.isi
   bank=rows.find(r=>r.id===1)?.isi
   if(!bank)throw Error('akses')
   chapters=rows.find(r=>r.id===2)?.isi||[]
   historyRows=await api('/rest/v1/hasil?select=waktu,topik,benar,total&order=waktu.desc&limit=10')
   $('logout').hidden=false
-  if(standard&&new URLSearchParams(location.search).get("baca")==="skj4")readStandard();else home()
+  if(situations.length&&new URLSearchParams(location.search).get("latihan")==="mansoskul")startCases()
+  else if(standard&&new URLSearchParams(location.search).get("baca")==="skj4")readStandard();else home()
  }catch(err){
   $('error').textContent=err.message==='400'&&!token?'Username atau kata sandi tidak sesuai.':err.message==='429'?'Terlalu banyak percobaan. Coba lagi nanti.':'Tidak dapat memuat latihan. Periksa jaringan atau akses akun.'
   token=refresh=null
@@ -51,7 +53,7 @@ function home(){
  clearInterval(timer)
  render(`<section class="hero"><small>AHLI PERTAMA → AHLI MUDA</small><h1>Siap latihan hari ini?</h1>
  <p>Simulasi mandiri · 24 soal acak · 30 menit</p><div class="row">${chapters.length?'<button data-do="learn">Belajar Materi →</button>':''}<button data-do="exam">Mulai simulasi →</button></div></section>
- ${standardLink()}<h2>Latihan per bidang</h2><p>Pilih topik untuk melihat pembahasan setiap kali menjawab.</p>
+ ${standardLink()}${casesLink()}<h2>Latihan per bidang</h2><p>Pilih topik untuk melihat pembahasan setiap kali menjawab.</p>
  <div class="grid">${bank.map((t,i)=>`<button class="tile" data-do="topic" data-i="${i}"><span>${esc(t.name.split(' ')[0])}</span>${esc(t.name.split(' ').slice(1).join(' '))}<br><small>${t.items.length} soal · Mulai →</small></button>`).join('')}</div>
  <article><details><summary>Persiapan portofolio</summary><p>Pilih satu pekerjaan yang pernah kamu tangani. Catat kebutuhan unit, peranmu, keputusan teknis yang kamu ambil, hasil terukur, dan bukti yang dapat diperiksa. Samarkan data sensitif. Cocokkan dokumen dengan pengumuman periode ujimu.</p></details></article>
  <article><h3>Riwayat terbaru</h3>${historyRows.map(h=>`<p>${new Date(h.waktu).toLocaleDateString('id-ID')} · ${esc(h.topik)} · <b>${Number(h.benar)}/${Number(h.total)}</b></p>`).join('')||'Belum ada sesi selesai.'}</article>
@@ -59,7 +61,7 @@ function home(){
 }
 function start(pool,name,timed=false){
  clearInterval(timer);finished=false;title=name;pos=0;answers=[]
- items=shuffle(pool).map(q=>({q,opts:shuffle(q.slice(1,5))}))
+ items=shuffle(pool).map(q=>({q,opts:shuffle(q.slice(1,-1))}))
  deadline=timed?Date.now()+1800000:0
  show()
  if(timed){timer=setInterval(tick,500);tick()}
@@ -73,8 +75,8 @@ function show(){
  const {q,opts}=items[pos],a=answers[pos],reveal=!deadline&&a!==undefined
  render(`<section><div class="row"><button class="light" data-do="back">← Beranda</button><b id="time"></b></div>
  <p>${esc(title)} · Soal ${pos+1} dari ${items.length}</p><progress value="${answers.filter(Boolean).length}" max="${items.length}"></progress>
- <h3>${esc(q[0])}</h3>${opts.map((o,i)=>`<button class="option ${reveal&&o===q[1]?'yes':a===o?(reveal?'no':'chosen'):''}" data-do="answer" data-i="${i}" aria-pressed="${o===a}">${'ABCD'[i]}. &nbsp;${esc(o)}</button>`).join('')}
- ${reveal?`<article><b>${a===q[1]?'Tepat!':'Jawaban yang disarankan · '+esc(q[1])}</b><p>${esc(q[5])}</p></article>`:''}
+ <h3>${esc(q[0])}</h3>${opts.map((o,i)=>`<button class="option ${reveal&&o===q[1]?'yes':a===o?(reveal?'no':'chosen'):''}" data-do="answer" data-i="${i}" aria-pressed="${o===a}">${'ABCDE'[i]}. &nbsp;${esc(o)}</button>`).join('')}
+ ${reveal?`<article><b>${a===q[1]?'Tepat!':'Jawaban yang disarankan · '+esc(q[1])}</b><p>${esc(q.at(-1))}</p></article>`:''}
  <div class="row">${pos?'<button class="light" data-do="prev">Sebelumnya</button>':''}<button data-do="${pos===items.length-1?'finish':'next'}">${pos===items.length-1?'Lihat hasil':'Berikutnya →'}</button></div>
  <div class="row">${items.map((_,i)=>`<button data-do="jump" data-i="${i}" class="${pos===i?'chosen':answers[i]?'yes':'light'}">${i+1}</button>`).join('')}</div></section>`)
  if(deadline)tick()
@@ -85,7 +87,7 @@ async function finish(){
  wrong=items.filter(({q},i)=>answers[i]!==q[1]).map(x=>x.q)
  const total=items.length,benar=total-wrong.length,topik=title
  render(`<section class="hero"><small>${deadline&&Date.now()>=deadline?'WAKTU HABIS':'HASIL LATIHAN'}</small><h1>${benar} dari ${total} tepat</h1><p id="save">Menyimpan hasil…</p><div class="row"><button data-do="home">Beranda</button>${wrong.length?'<button data-do="retry">Ulangi yang salah atau kosong</button>':''}</div></section>
- ${items.map(({q},i)=>`<article><b>${i+1}. ${esc(q[0])}</b><p>Jawabanmu · ${esc(answers[i]||'Kosong')}</p><strong>${answers[i]===q[1]?'✓ Tepat':'Disarankan · '+esc(q[1])}</strong><p>${esc(q[5])}</p></article>`).join('')}`)
+ ${items.map(({q},i)=>`<article><b>${i+1}. ${esc(q[0])}</b><p>Jawabanmu · ${esc(answers[i]||'Kosong')}</p><strong>${answers[i]===q[1]?'✓ Tepat':'Disarankan · '+esc(q[1])}</strong><p>${esc(q.at(-1))}</p></article>`).join('')}`)
  const msg=$('save')
  try{
   await api('/rest/v1/hasil',{topik,benar,total})
@@ -98,6 +100,7 @@ app.addEventListener('click',e=>{
  const i=Number(el.dataset.i)
  if(!finished&&deadline&&Date.now()>=deadline){finish();return}
  switch(el.dataset.do){
+ case 'cases':startCases();break
  case 'standard':readStandard();break
  case 'learn':library();break
  case 'read':readChapter(i,el.dataset.section);break
@@ -188,4 +191,11 @@ function readStandard(){
  <aside><h3>Contoh kerja Prakom</h3>${esc(example)}</aside><p>${esc(note)}</p><a href="#daftar-skj">↑ Daftar isi</a></article>`).join('')}
  <article id="acuan-skj"><h2>Sumber dokumen</h2><p>Keputusan Menteri PANRB Nomor SKJ.4 Tahun 2024 tentang Standar Kompetensi Jabatan Fungsional Pranata Komputer. Lihat lampiran Ahli Muda, bagian II.A dan II.B, halaman 33–36.</p><p><a target="_blank" rel="noopener noreferrer" href="https://jdih.menpan.go.id/dokumen-hukum/keputusan-menteri-pendayagunaan-aparatur-negara-dan-reformasi-birokrasi-nomor-skj4-tahun-2024-tenta-1827">JDIH Kementerian PANRB</a> · <a target="_blank" rel="noopener noreferrer" href="https://id.scribd.com/document/741851766/2024kepmenpanrbskj004-PRANATA-KOMPUTER-240529-165822">Salinan lampiran di Scribd</a></p></article>
  <button class="light" data-do="home">← Beranda</button></div>`)
+}
+let situations=[]
+function startCases(){
+ start(situations,'Mansoskul · Level 3')
+}
+function casesLink(){
+ return situations.length?`<article><small>LATIHAN MANSOSKUL · LEVEL 3</small><h2>Pilih tindakan yang paling tepat</h2><p>${situations.length} kasus kerja Prakom dengan lima pilihan. Setelah menjawab, baca alasan dan indikator perilaku yang terkait.</p><button data-do="cases">Mulai latihan mansoskul →</button><p><small>Contoh mandiri terinspirasi tema <a href="https://online.fliphtml5.com/mxfxy/bgzu/" target="_blank" rel="noopener noreferrer">buku latihan PPPK</a>. Penilaian latihan ini tidak mewakili skor resmi UKom.</small></p></article>`:''
 }
