@@ -26,9 +26,10 @@ $('login').onsubmit=async e=>{
  try{
   session(await api('/auth/v1/token?grant_type=password',{email:$('user').value.toLowerCase().trim()+'@prakom.invalid',password:$('pass').value}))
   $('pass').value=''
-  const rows=await api('/rest/v1/materi?select=isi&id=eq.1')
-  if(!rows.length)throw Error('akses')
-  bank=rows[0].isi
+  const rows=await api('/rest/v1/materi?select=id,isi&id=in.(1,2)')
+  bank=rows.find(r=>r.id===1)?.isi
+  if(!bank)throw Error('akses')
+  chapters=rows.find(r=>r.id===2)?.isi||[]
   historyRows=await api('/rest/v1/hasil?select=waktu,topik,benar,total&order=waktu.desc&limit=10')
   $('logout').hidden=false
   home()
@@ -48,7 +49,7 @@ function render(html){app.innerHTML=html;window.scrollTo(0,0)}
 function home(){
  clearInterval(timer)
  render(`<section class="hero"><small>AHLI PERTAMA → AHLI MUDA</small><h1>Siap latihan hari ini?</h1>
- <p>Simulasi mandiri · 24 soal acak · 30 menit</p><button data-do="exam">Mulai simulasi →</button></section>
+ <p>Simulasi mandiri · 24 soal acak · 30 menit</p><div class="row">${chapters.length?'<button data-do="learn">Belajar Materi →</button>':''}<button data-do="exam">Mulai simulasi →</button></div></section>
  <h2>Latihan per bidang</h2><p>Pilih topik untuk melihat pembahasan setiap kali menjawab.</p>
  <div class="grid">${bank.map((t,i)=>`<button class="tile" data-do="topic" data-i="${i}"><span>${esc(t.name.split(' ')[0])}</span>${esc(t.name.split(' ').slice(1).join(' '))}<br><small>${t.items.length} soal · Mulai →</small></button>`).join('')}</div>
  <article><details><summary>Persiapan portofolio</summary><p>Pilih satu pekerjaan yang pernah kamu tangani. Catat kebutuhan unit, peranmu, keputusan teknis yang kamu ambil, hasil terukur, dan bukti yang dapat diperiksa. Samarkan data sensitif. Cocokkan dokumen dengan pengumuman periode ujimu.</p></details></article>
@@ -96,6 +97,9 @@ app.addEventListener('click',e=>{
  const i=Number(el.dataset.i)
  if(!finished&&deadline&&Date.now()>=deadline){finish();return}
  switch(el.dataset.do){
+ case 'learn':library();break
+ case 'read':readChapter(i,el.dataset.section);break
+ case 'print':window.print();break
  case 'topic':start(bank[i].items,bank[i].name);break
  case 'exam':start(bank.flatMap(t=>shuffle(t.items).slice(0,3)),'Simulasi',true);break
  case 'retry':start(wrong,'Latihan ulang');break
@@ -108,3 +112,59 @@ app.addEventListener('click',e=>{
  case 'home':deadline=0;home();break
  }
 })
+
+let chapters=[]
+const guideIntro=`<article><h2>Rencana belajar 14 hari</h2>
+<p><b>Hari 1–6</b> · Baca satu bab teknis setiap hari. Coba hitung ulang contoh tanpa melihat pembahasan, lalu jawab tiga pertanyaan di akhir bab.</p>
+<p><b>Hari 7–8</b> · Pelajari manajerial dan sosial kultural. Tuliskan siapa yang berwenang, siapa yang terdampak, dan bagaimana memastikan masalah selesai.</p>
+<p><b>Hari 9–12</b> · Kerjakan latihan dua bidang per hari. Catat alasan jawaban yang salah dan ulangi bagian yang belum dikuasai.</p>
+<p><b>Hari 13–14</b> · Coba simulasi berwaktu, periksa kesalahan, lalu jelaskan kembali konsep terlemah dengan kata-katamu sendiri.</p></article>`
+const references=`<article><h2>Acuan belajar</h2>
+<p>Materi mandiri untuk kenaikan jenjang Ahli Pertama ke Ahli Muda. Contoh, pembagian waktu, dan pembahasan disusun untuk latihan. Ikuti pengumuman periode ujianmu untuk ketentuan resmi.</p>
+<ul><li><a href="https://jafung.bps.go.id/ukom/pengumuman/download/20241104_154816.pdf#page=7">Kisi-kisi BPS, bagian D</a> · enam bidang teknis</li>
+<li><a href="https://id.scribd.com/document/999640659/20260211-Surat-Pemberitahuan-Ukom-Tahun-2026-KabKota">Salinan pemberitahuan UKom 2026</a> · lampiran Ahli Muda</li>
+<li><a href="https://jdih.menpan.go.id/dokumen-hukum/keputusan-menteri-pendayagunaan-aparatur-negara-dan-reformasi-birokrasi-nomor-skj4-tahun-2024-tenta-1827">KepmenPANRB SKJ.4/2024</a> · standar kompetensi Pranata Komputer</li>
+<li><a href="https://apps-denpasar.bkn.go.id/kms/law%3Apermenpanrb_38_tahun_2017_lampiran">PermenPANRB 38/2017</a> · kamus kompetensi ASN</li></ul></article>`
+function bookText(c,i,offline=false){
+ const id='bab'+i
+ return `<div class="reader" id="${id}"><section class="hero"><small>BAB ${i+1} · ${i<6?'TEKNIS':'MANSOSKUL'}</small><h1>${esc(c.name)}</h1><p>${esc(c.goal)}</p></section>
+ <nav class="toc">${c.sections.map((s,j)=>`<a href="#${id}-${j}">${esc(s.name)}</a>`).join('')}<a href="#${id}-cek">Cek pemahaman</a></nav>
+ ${c.sections.map((s,j)=>{
+ let html='',code=[]
+ function flush(){if(code.length)html+='<pre>'+esc(code.join('\n'))+'</pre>';code=[]}
+ for(const p of s.body){
+  if(p.startsWith('>'))code.push(p.slice(1))
+  else{flush();html+='<p>'+esc(p)+'</p>'}
+ }
+ flush()
+ return `<article id="${id}-${j}"><h2>${esc(s.name)}</h2>${html}<a href="#${id}">↑ Awal bab</a></article>`
+ }).join('')}
+ <article id="${id}-cek"><h2>Cek pemahaman</h2><p>Jawab dahulu, kemudian buka pembahasannya.</p>
+ ${c.checks.map(([q,a],j)=>`<div class="review"><b>${j+1}. ${esc(q)}</b><details ${offline?'open':''}><summary>Lihat pembahasan</summary><p>${esc(a)}</p></details></div>`).join('')}</article></div>`
+}
+function library(){
+ render(`<button class="light" data-do="home">← Beranda</button>
+ <h1>Belajar Materi</h1><p>8 bab · 43 subbab · 24 pertanyaan untuk cek pemahaman</p>
+ <label>Cari di semua bab<input id="find" type="search" placeholder="Contoh kata kunci — subnet, SQL, integritas"></label>
+ <div id="found" aria-live="polite"></div>
+ <div id="shelf" class="grid">${chapters.map((c,i)=>`<button class="tile" data-do="read" data-i="${i}"><small>BAB ${i+1} · ${c.sections.length} SUBBAB</small><br>${esc(c.name)}<p>${esc(c.goal)}</p></button>`).join('')}</div>
+ ${guideIntro}${references}`)
+ $('find').oninput=e=>{
+  const term=e.target.value.toLowerCase().trim()
+  $('shelf').hidden=!!term
+  $('found').innerHTML=term?chapters.flatMap((c,i)=>c.sections.map((s,j)=>
+    [c.name,s.name,...s.body].join(' ').toLowerCase().includes(term)?
+    `<button class="option" data-do="read" data-i="${i}" data-section="${j}">${esc(c.name)} · ${esc(s.name)}</button>`:'')).join('')||'<p>Tidak ditemukan. Coba kata kunci lain.</p>':''
+ }
+}
+function readChapter(i,j){
+ render(`<div class="row tools"><button data-do="learn" class="light">← Semua bab</button><button data-do="print" class="light">Cetak bab</button><button data-do="topic" data-i="${i}">Latihan bab ini →</button></div>
+ ${bookText(chapters[i],i)}
+ <div class="row"><button class="light" data-do="learn">Semua bab</button>
+ ${i+1<chapters.length?`<button class="light" data-do="read" data-i="${i+1}">Bab berikutnya →</button>`:''}
+ <button data-do="topic" data-i="${i}">Latihan ${bank[i].items.length} soal →</button></div>`)
+ if(j!==undefined)$('bab'+i+'-'+j).scrollIntoView()
+}
+let closed=[]
+window.addEventListener('beforeprint',()=>{closed=[...document.querySelectorAll('.review details:not([open])')];closed.forEach(el=>el.open=true)})
+window.addEventListener('afterprint',()=>closed.forEach(el=>el.open=false))
