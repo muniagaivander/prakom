@@ -1,0 +1,21 @@
+*{box-sizing:border-box}
+body{margin:auto;padding:24px;max-width:1020px;color:#242248;background:#f6f5ff;font:17px/1.55 system-ui}
+header,.row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+header{font-size:23px;color:#5033b2;margin:8px 0 32px}
+.welcome,.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+section,article,.tile{background:white;border:1px solid #e4def9;border-radius:24px;padding:clamp(19px,4vw,36px);box-shadow:0 5px #e8e5fa}
+article{margin:18px 0}section.hero{background:linear-gradient(135deg,#292064,#6540c7);color:white}
+svg{display:block;width:75%;margin:auto}h1,h2,h3{line-height:1.2;margin:12px 0}h1{font-size:clamp(29px,4vw,42px)}
+small{font-size:13px;font-weight:750;letter-spacing:.06em}.hero small{color:#ffdfa7}
+button,input{font:inherit;border-radius:14px;padding:13px 17px}
+button{cursor:pointer;border:0;background:#5938c8;color:white;font-weight:700;font-size:16px}
+button:hover{filter:brightness(.94)}button:disabled{opacity:.55;cursor:wait}
+input{display:block;width:100%;border:1px solid #d6d0eb;background:#faf9ff;margin:6px 0 18px;color:inherit}
+label{font-size:15px;font-weight:650}.login{align-content:center}.login p,footer{color:#625e81}
+form button{width:100%}#error{color:#a02e4c;margin-top:8px}
+.tile,.option{text-align:left;color:inherit;width:100%}.tile{padding:22px}.tile span{display:block;font-size:28px}.tile small{color:#685c99}
+.hero button{background:#ffdc90;color:#31225e}.light,.option{background:#efebff;color:#403491}.option{margin:6px 0;display:block}
+.chosen{background:#5842bf;color:white}.yes{background:#d3f8e8;color:#135a45}.no{background:#ffe2e5;color:#8d2339}
+progress{width:100%;accent-color:#6346d5;margin:15px 0}.row{margin-top:15px}
+footer{text-align:center;font-size:14px;margin:32px 0}summary{cursor:pointer;font-weight:700}
+@media(max-width:700px){body{padding:15px}.welcome,.grid{grid-template-columns:1fr}svg{width:33%;float:right;margin-top:22px}header{margin:2px 0 16px}.hero p{font-size:15px;margin-bottom:3px}.hero small{font-size:10px}h1{font-size:26px}}
