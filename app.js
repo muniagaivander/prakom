@@ -26,7 +26,8 @@ $('login').onsubmit=async e=>{
  try{
   session(await api('/auth/v1/token?grant_type=password',{email:$('user').value.toLowerCase().trim()+'@prakom.invalid',password:$('pass').value}))
   $('pass').value=''
-  const rows=await api('/rest/v1/materi?select=id,isi&id=in.(1,2,3,4)')
+  const rows=await api('/rest/v1/materi?select=id,isi&id=in.(1,2,3,4,5)')
+  pdfSets=rows.find(r=>r.id===5)?.isi||[]
   situations=rows.find(r=>r.id===4)?.isi||[]
   standard=rows.find(r=>r.id===3)?.isi
   bank=rows.find(r=>r.id===1)?.isi
@@ -34,7 +35,8 @@ $('login').onsubmit=async e=>{
   chapters=rows.find(r=>r.id===2)?.isi||[]
   historyRows=await api('/rest/v1/hasil?select=waktu,topik,benar,total&order=waktu.desc&limit=10')
   $('logout').hidden=false
-  if(situations.length&&new URLSearchParams(location.search).get("latihan")==="mansoskul")startCases()
+  if(pdfSets.length&&new URLSearchParams(location.search).get("latihan")==="pdf")pdfMenu()
+  else if(situations.length&&new URLSearchParams(location.search).get("latihan")==="mansoskul")startCases()
   else if(standard&&new URLSearchParams(location.search).get("baca")==="skj4")readStandard();else home()
  }catch(err){
   $('error').textContent=err.message==='400'&&!token?'Username atau kata sandi tidak sesuai.':err.message==='429'?'Terlalu banyak percobaan. Coba lagi nanti.':'Tidak dapat memuat latihan. Periksa jaringan atau akses akun.'
@@ -53,11 +55,11 @@ function home(){
  clearInterval(timer)
  render(`<section class="hero"><small>AHLI PERTAMA → AHLI MUDA</small><h1>Siap latihan hari ini?</h1>
  <p>Simulasi mandiri · 24 soal acak · 30 menit</p><div class="row">${chapters.length?'<button data-do="learn">Belajar Materi →</button>':''}<button data-do="exam">Mulai simulasi →</button></div></section>
- ${standardLink()}${casesLink()}<h2>Latihan per bidang</h2><p>Pilih topik untuk melihat pembahasan setiap kali menjawab.</p>
+ ${pdfSets.length?'<button class="tile standard" data-do="pdf"><small>2 DOKUMEN · 6 PAKET</small><br>Latihan mansoskul dari PDF →<p>135 nomor dengan kunci dan bobot sesuai sumber.</p></button>':''}${standardLink()}${casesLink()}<h2>Latihan per bidang</h2><p>Pilih topik untuk melihat pembahasan setiap kali menjawab.</p>
  <div class="grid">${bank.map((t,i)=>`<button class="tile" data-do="topic" data-i="${i}"><span>${esc(t.name.split(' ')[0])}</span>${esc(t.name.split(' ').slice(1).join(' '))}<br><small>${t.items.length} soal · Mulai →</small></button>`).join('')}</div>
  <article><details><summary>Persiapan portofolio</summary><p>Pilih satu pekerjaan yang pernah kamu tangani. Catat kebutuhan unit, peranmu, keputusan teknis yang kamu ambil, hasil terukur, dan bukti yang dapat diperiksa. Samarkan data sensitif. Cocokkan dokumen dengan pengumuman periode ujimu.</p></details></article>
  <article><h3>Riwayat terbaru</h3>${historyRows.map(h=>`<p>${new Date(h.waktu).toLocaleDateString('id-ID')} · ${esc(h.topik)} · <b>${Number(h.benar)}/${Number(h.total)}</b></p>`).join('')||'Belum ada sesi selesai.'}</article>
- <p>Durasi dan skor hanya untuk latihan. Setiap jawaban tepat bernilai satu, termasuk untuk pilihan tindakan yang disarankan dalam mansoskul.</p>`)
+ <p>Durasi dan skor hanya untuk latihan. Simulasi dan latihan per bidang memakai satu poin per jawaban tepat. Paket PDF mengikuti bobot sumber.</p>`)
 }
 function start(pool,name,timed=false){
  clearInterval(timer);finished=false;title=name;pos=0;answers=[]
@@ -72,6 +74,7 @@ function tick(){
  if($('time'))$('time').textContent=Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')
 }
 function show(){
+ if(items[pos].q.points)return pdfShow()
  const {q,opts}=items[pos],a=answers[pos],reveal=!deadline&&a!==undefined
  render(`<section><div class="row"><button class="light" data-do="back">← Beranda</button><b id="time"></b></div>
  <p>${esc(title)} · Soal ${pos+1} dari ${items.length}</p><progress value="${answers.filter(Boolean).length}" max="${items.length}"></progress>
@@ -88,6 +91,9 @@ async function finish(){
  const total=items.length,benar=total-wrong.length,topik=title
  render(`<section class="hero"><small>${deadline&&Date.now()>=deadline?'WAKTU HABIS':'HASIL LATIHAN'}</small><h1>${benar} dari ${total} tepat</h1><p id="save">Menyimpan hasil…</p><div class="row"><button data-do="home">Beranda</button>${wrong.length?'<button data-do="retry">Ulangi yang salah atau kosong</button>':''}</div></section>
  ${items.map(({q},i)=>`<article><b>${i+1}. ${esc(q[0])}</b><p>Jawabanmu · ${esc(answers[i]||'Kosong')}</p><strong>${answers[i]===q[1]?'✓ Tepat':'Disarankan · '+esc(q[1])}</strong><p>${esc(q.at(-1))}</p></article>`).join('')}`)
+ await saveResult(topik,benar,total)
+}
+async function saveResult(topik,benar,total){
  const msg=$('save')
  try{
   await api('/rest/v1/hasil',{topik,benar,total})
@@ -100,6 +106,11 @@ app.addEventListener('click',e=>{
  const i=Number(el.dataset.i)
  if(!finished&&deadline&&Date.now()>=deadline){finish();return}
  switch(el.dataset.do){
+ case 'pdf':pdfMenu();break
+ case 'pdfStart':pdfStart(pdfSets[i],setNames[i]);break
+ case 'pdfFinish':pdfFinish();break
+ case 'pdfBack':if(!answers.length||confirm('Tinggalkan latihan ini tanpa menyimpan hasil?'))pdfMenu();break
+ case 'pdfRetry':pdfStart(wrong,title.replace(' · ulang','')+' · ulang');break
  case 'cases':startCases();break
  case 'standard':readStandard();break
  case 'learn':library();break
@@ -198,4 +209,66 @@ function startCases(){
 }
 function casesLink(){
  return situations.length?`<article><small>LATIHAN MANSOSKUL · LEVEL 3</small><h2>Pilih tindakan yang paling tepat</h2><p>${situations.length} kasus kerja Prakom dengan lima pilihan. Setelah menjawab, baca alasan dan indikator perilaku yang terkait.</p><button data-do="cases">Mulai latihan mansoskul →</button><p><small>Contoh mandiri terinspirasi tema <a href="https://online.fliphtml5.com/mxfxy/bgzu/" target="_blank" rel="noopener noreferrer">buku latihan PPPK</a>. Penilaian latihan ini tidak mewakili skor resmi UKom.</small></p></article>`:''
+}
+let pdfSets=[],pdfOrder=false
+const setNames=['PDF 1 · Quizizz','PDF 2 · Paket 1','PDF 2 · Paket 2','PDF 2 · Paket 3','PDF 2 · Paket 4','PDF 2 · Paket 5']
+const letter=i=>'ABCDE'[i]
+const maximum=q=>Math.max(...q.points)
+const earned=(q,a)=>q.points[a]??0
+const sumMax=pool=>pool.reduce((s,q)=>s+maximum(q),0)
+function pdfMenu(){
+ deadline=0
+ render(`<button data-do="home" class="light">← Beranda</button>
+ <section class="hero pdfintro"><small>KOLEKSI PRIBADI · 135 NOMOR</small><h1>Latihan mansoskul dari PDF</h1>
+ <p>Pilih satu paket. Setiap jawaban langsung menampilkan kunci atau bobot menurut sumber.</p></section>
+ <article><label class="arrange"><input type="checkbox" id="mix" ${pdfOrder?'checked':''}> Acak soal dan pilihan jawaban</label>
+ <p>Jika dinonaktifkan, urutan mengikuti PDF. Nomor yang berulang tetap disertakan. Jawaban kosong bernilai nol.</p>
+ <small>83 soal berkunci tunggal · 52 soal berbobot · 40 pembahasan sumber</small></article>
+ ${pdfSets.map((pool,i)=>`${i===0?'<h2>PDF 1 · mansoskulmuda</h2><p>Transkripsi lembar Quizizz dengan perapian ejaan dan redaksi. Kunci ada di halaman 21.</p>':i===1?'<h2>PDF 2 · Contoh Soal Uji Kompetensi Manajerial dan Sosial Kultural</h2><div class="grid">':''}
+ <button class="tile pack" data-do="pdfStart" data-i="${i}"><small>HLM. ${pool[0].page}–${pool.at(-1).page} · ${pool.length} SOAL</small><br>${esc(setNames[i])} →
+ <p>${['Kunci tunggal','Kunci dan pembahasan','Kunci tunggal','Bobot 1–4 dan pembahasan','Bobot 1–4 atau 1–5 dan pembahasan','Bobot 1–5'][i]} · Maks. ${sumMax(pool)} poin</p></button>`).join('')}</div>
+ <article><b>Tentang nilai</b><p>Untuk soal tanpa bobot, kunci diberi 1 poin dan pilihan lain 0. Untuk soal berbobot, setiap pilihan memperoleh poin yang tercetak, termasuk nilai yang sama. PDF 2 paket 3 nomor 6 memberi A dan B masing-masing 3 poin.</p><p>Kunci mengikuti dokumen latihan dan mungkin perlu ditinjau jika aturan atau konteks berubah. Skor ini hanya untuk belajar mandiri.</p></article>`)
+ $('mix').onchange=e=>pdfOrder=e.target.checked
+}
+function pdfStart(pool,name){
+ clearInterval(timer);finished=false;deadline=0;title=name;pos=0;answers=[]
+ items=(pdfOrder?shuffle(pool):pool).map(q=>{
+  const indexes=q.opts.map((_,i)=>i)
+  return {q,opts:pdfOrder?shuffle(indexes):indexes}
+ })
+ show()
+}
+function pdfExplanation({q,opts},a){
+ const best=q.points.indexOf(maximum(q)),chosen=a!==undefined
+ const label=k=>letter(opts.indexOf(k))+(pdfOrder?' (PDF '+letter(k)+')':'')
+ return `<div class="feedback"><strong>${chosen?earned(q,a)===maximum(q)?'Poin penuh':'Poin pilihanmu':'Belum dijawab'} · ${earned(q,a)}/${maximum(q)}</strong>
+ <p>${maximum(q)===1?'Kunci':'Pilihan bernilai tertinggi'} menurut PDF · ${label(best)}. ${esc(q.opts[best])}</p>
+ ${maximum(q)>1?`<p>Bobot asli PDF · ${q.points.map((v,i)=>letter(i)+' = '+v).join(' · ')}</p>`:''}
+ ${q.why?`<b>Pembahasan sumber</b><p>${esc(q.why)}</p>`:'<small>PDF tidak menyertakan pembahasan untuk soal ini.</small>'}</div>`
+}
+function pdfShow(){
+ const item=items[pos],{q,opts}=item,a=answers[pos],done=a!==undefined
+ const count=answers.filter(x=>x!==undefined).length
+ render(`<section><div class="row"><button class="light" data-do="pdfBack">← Paket PDF</button><b>${count}/${items.length} dijawab</b></div>
+ <p>${esc(title)} · Soal ${pos+1} dari ${items.length}</p>
+ <small>PDF NO. ${q.n} · HLM. ${q.page} · MAKS. ${maximum(q)} POIN</small>
+ <progress value="${count}" max="${items.length}"></progress><h3>${esc(q.stem)}</h3>
+ ${opts.map((k,i)=>`<button class="option ${done&&q.points[k]===maximum(q)?'yes':a===k?'chosen':''}" data-do="answer" data-i="${i}" aria-pressed="${k===a}">${letter(i)}. ${esc(q.opts[k])}${done?`<br><small>${k===a?'✓ Pilihanmu · ':''}PDF ${letter(k)} · ${q.points[k]} poin</small>`:''}</button>`).join('')}
+ ${done?pdfExplanation(item,a):''}
+ <div class="row">${pos?'<button class="light" data-do="prev">Sebelumnya</button>':''}
+ <button data-do="${pos===items.length-1?'pdfFinish':'next'}">${pos===items.length-1?'Lihat hasil':'Berikutnya →'}</button></div>
+ <div class="pdfnav">${items.map((_,i)=>`<button class="${pos===i?'chosen':answers[i]!==undefined?'yes':'light'}" data-i="${i}" data-do="jump">${i+1}</button>`).join('')}</div></section>`)
+}
+async function pdfFinish(){
+ if(finished)return
+ const blank=items.filter((x,i)=>answers[i]===undefined).length
+ if(blank&&!confirm(blank+' soal belum dijawab. Selesaikan sekarang?'))return
+ finished=true
+ const total=sumMax(items.map(x=>x.q)),benar=items.reduce((s,{q},i)=>s+earned(q,answers[i]),0)
+ wrong=items.filter(({q},i)=>earned(q,answers[i])<maximum(q)).map(x=>x.q)
+ render(`<section class="hero"><small>${esc(title)}</small><h1>${benar} / ${total} poin</h1>
+ <p>${items.length-wrong.length} poin penuh · ${wrong.length-blank} di bawah maksimum · ${blank} kosong</p><p id="save">Menyimpan hasil…</p>
+ <div class="row"><button data-do="pdf">Paket PDF</button><button data-do="home">Beranda</button>${wrong.length?'<button data-do="pdfRetry">Ulangi yang belum maksimal</button>':''}</div></section>
+ ${items.map((item,i)=>`<article><small>NO. ${item.q.n} · HLM. ${item.q.page}</small><h3>${esc(item.q.stem)}</h3><p>Pilihanmu · ${esc(item.q.opts[answers[i]]??'Kosong')}</p>${pdfExplanation(item,answers[i])}</article>`).join('')}`)
+ await saveResult(title+' · poin',benar,total)
 }

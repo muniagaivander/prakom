@@ -47,3 +47,8 @@ footer{text-align:center;font-size:14px;margin:32px 0}summary{cursor:pointer;fon
 .reader aside{padding:18px;background:#f1edff;border-radius:16px;break-inside:avoid}
 .reader aside h3{margin-top:0;color:#432797}
 @media print{.reader#skj{break-before:auto}.reader aside{padding:0}.reader h3{break-after:avoid}}
+.pack{width:100%;margin:0 0 6px}.arrange{display:flex;gap:10px;align-items:center;font-size:17px}
+.arrange input{width:21px;height:21px;margin:0;accent-color:#5938c8}
+.feedback{background:#f5f2ff;padding:18px;border-radius:16px;margin:16px 0}
+.pdfnav{display:flex;flex-wrap:wrap;gap:7px;margin-top:24px}.pdfnav button{padding:9px;min-width:42px}
+.pdfintro{margin-top:16px}.option small{color:inherit}.pack small{letter-spacing:.02em}
